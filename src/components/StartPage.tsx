@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CalendarDays,
   FileText,
+  FolderPlus,
   Network,
   PenLine,
   Plus,
@@ -51,7 +52,7 @@ export default function StartPage({
 }: {
   notes: Note[];
   connectionCount?: number;
-  onCreate: (kind: 'note' | 'sheet') => void;
+  onCreate: (kind: 'note' | 'sheet' | 'folder') => void;
   onQuickCreate?: (options: QuickCreateOptions) => void;
   onSearch: () => void;
   onGraph: () => void;
@@ -117,6 +118,14 @@ export default function StartPage({
       icon: Table2,
       action: () => onCreate('sheet'),
       tone: 'blue',
+      featured: false,
+    },
+    {
+      title: 'Criar pasta',
+      detail: 'Reúna notas e planilhas no mesmo lugar.',
+      icon: FolderPlus,
+      action: () => onCreate('folder'),
+      tone: 'sand',
       featured: false,
     },
     {
@@ -291,8 +300,8 @@ export default function StartPage({
               <p>Na planilha, toque em uma célula e digite <code>=SOMA(A1:A5)</code> na barra de fórmula. Na nota, abra <strong>Calculadora</strong>.</p>
             </details>
             <details>
-              <summary>Como organizo minhas notas?</summary>
-              <p>Crie uma pasta pelo menu ou use <code>#tema</code> no texto. Abra <strong>Biblioteca</strong> para filtrar seus documentos.</p>
+              <summary>Como organizo notas e planilhas?</summary>
+              <p>Crie uma pasta e escolha o destino ao criar um documento. Para mover um documento existente, abra-o e use <strong>Mover para pasta</strong> acima do título.</p>
             </details>
           </section>
         </div>

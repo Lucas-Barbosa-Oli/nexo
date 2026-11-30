@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -28,6 +30,7 @@ import {
   EyeOff,
   FileText,
   Folder,
+  FolderPlus,
   Hash,
   House,
   Laptop,
@@ -494,9 +497,8 @@ function Workspace({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newKind, setNewKind] = useState<'note' | 'sheet'>('note');
-  const [showFolder, setShowFolder] = useState(false);
-  const [folderName, setFolderName] = useState('');
+  const [newKind, setNewKind] = useState<'note' | 'sheet' | 'folder'>('note');
+  const [newFolder, setNewFolder] = useState('');
   const [install, setInstall] = useState<any>(null);
   const [update, setUpdate] = useState(false);
   const [hasCreatedNote, setHasCreatedNote] = useState(() => localStorage.getItem('nexo:created:' + scope) === '1');
@@ -513,6 +515,16 @@ function Workspace({
     () => [...new Set([...state.folders, ...live.map(n => n.folder).filter(Boolean)])].sort(),
     [state.folders, live],
   );
+  const activeFolder = (view === 'library' || view === 'notes') && filter.startsWith('folder:')
+    ? filter.slice('folder:'.length)
+    : '';
+  const newDocument = useCallback((kind: typeof newKind, folder = activeFolder) => {
+    setNewTitle('');
+    setNewKind(kind);
+    setNewFolder(folder);
+    setShowNew(true);
+    setMenu(false);
+  }, [activeFolder]);
   const totalConnections = useMemo(() => {
     let count = 0;
     const seen = new Set<string>();
@@ -582,17 +594,17 @@ function Workspace({
         setMenu(false);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        setShowNew(true);
+        if (!showNew) newDocument('note');
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e' && view === 'notes' && note?.kind === 'note' && !note.deleted_at) {
         e.preventDefault();
         setEditing(cur => (cur === 'read' ? 'write' : 'read'));
-      } else if (e.key === 'Escape' && focusMode && !paletteOpen && !showNew && !showFolder) {
+      } else if (e.key === 'Escape' && focusMode && !paletteOpen && !showNew) {
         setFocusMode(false);
       }
     };
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
-  }, [view, note, focusMode, paletteOpen, showNew, showFolder]);
+  }, [view, note, focusMode, paletteOpen, showNew, newDocument]);
 
   function markNoteCreated() {
     setHasCreatedNote(true);
@@ -620,13 +632,6 @@ function Workspace({
     setMenu(false);
   }
 
-  function newDocument(kind: 'note' | 'sheet') {
-    setNewTitle('');
-    setNewKind(kind);
-    setShowNew(true);
-    setMenu(false);
-  }
-
   function quickCreateNote({ title, content = '', focus = 'body' }: QuickCreateOptions) {
     const first = !hasCreatedNote;
     const n = vault.createNote({ title: title.trim() || 'Minha primeira nota', kind: 'note', folder: '', content });
@@ -642,9 +647,8 @@ function Workspace({
     const id = links.byTitle.get(normTitle(title));
     if (id) open(id);
     else {
+      newDocument('note', note?.folder ?? '');
       setNewTitle(title);
-      setNewKind('note');
-      setShowNew(true);
     }
   }
 
@@ -666,11 +670,23 @@ function Workspace({
   }
 
   function create() {
-    if (!newTitle.trim()) return;
+    const title = newTitle.trim();
+    if (!title) return;
+    if (newKind === 'folder') {
+      const path = title.replace(/^\/+|\/+$/g, '').trim();
+      if (!path) {
+        notify('Digite um nome para a pasta.');
+        return;
+      }
+      vault.addFolder(path);
+      browseDocuments('folder:' + path);
+      setShowNew(false);
+      return;
+    }
     const n = vault.createNote({
-      title: newTitle.trim(),
+      title,
       kind: newKind,
-      folder: filter.startsWith('folder:') ? filter.slice(7) : '',
+      folder: folders.includes(newFolder) ? newFolder : '',
       content: newKind === 'sheet' ? JSON.stringify(emptySheet()) : '',
     });
     if (newKind === 'note') markNoteCreated();
@@ -835,11 +851,7 @@ function Workspace({
         <button
           type="button"
           className="primary new-note"
-          onClick={() => {
-            setNewKind('note');
-            setNewTitle('');
-            setShowNew(true);
-          }}
+          onClick={() => newDocument('note')}
         >
           <Plus size={17} /> Nova nota
         </button>
@@ -860,7 +872,7 @@ function Workspace({
 
           <div className="section-label">
             <span>PASTAS</span>
-            <IconButton label="Criar pasta" onClick={() => setShowFolder(true)}>
+            <IconButton label="Criar pasta" onClick={() => newDocument('folder')}>
               <Plus size={14} />
             </IconButton>
           </div>
@@ -1175,7 +1187,7 @@ function Workspace({
                                 : filter.replace(/^(folder:|tag:)/, '')}
                   </h2>
                 </div>
-                <IconButton label="Novo documento" onClick={() => newDocument(filter === 'sheets' ? 'sheet' : 'note')}>
+                <IconButton label="Criar nota, planilha ou pasta" onClick={() => newDocument(filter === 'sheets' ? 'sheet' : 'note')}>
                   <Plus size={18} />
                 </IconButton>
               </div>
@@ -1268,7 +1280,7 @@ function Workspace({
                 {!filtered.length && (
                   <div className="list-empty">
                     <BookOpen size={26} />
-                    <p>{query ? 'Nenhum documento encontrado para esta busca.' : 'Seu próximo pensamento começa aqui.'}</p>
+                    <p>{query ? 'Nenhum documento encontrado para esta busca.' : activeFolder ? 'Esta pasta está vazia.' : 'Seu próximo pensamento começa aqui.'}</p>
                     <button type="button" onClick={() => newDocument(filter === 'sheets' ? 'sheet' : 'note')}>
                       Criar documento
                     </button>
@@ -1373,13 +1385,13 @@ function Workspace({
                         <div className="doc-folder">
                           <Folder size={13} />
                           <select
-                            aria-label="Pasta da nota"
+                            aria-label="Mover para pasta"
                             value={note.folder}
                             onChange={e => vault.updateNote(note.id, { folder: e.target.value })}
                           >
                             <option value="">Sem pasta</option>
-                            {[...new Set([...state.folders, note.folder].filter(Boolean))].map(f => (
-                              <option key={f}>{f}</option>
+                            {folders.map(f => (
+                              <option key={f} value={f}>{f}</option>
                             ))}
                           </select>
                           <span>·</span>
@@ -1544,7 +1556,7 @@ function Workspace({
           <FileText size={20} />
           Biblioteca
         </button>
-        <button type="button" className="mobile-add" aria-label="Criar documento" onClick={() => newDocument('note')}>
+        <button type="button" className="mobile-add" aria-label="Criar nota, planilha ou pasta" onClick={() => newDocument('note')}>
           <Plus size={24} />
         </button>
         <button type="button" className={paletteOpen ? 'selected' : ''} onClick={() => setPaletteOpen(true)}>
@@ -1591,80 +1603,65 @@ function Workspace({
       />
 
       {showNew && (
-        <Modal title={newKind === 'sheet' ? 'Nova planilha' : 'Nova nota'} onClose={() => setShowNew(false)}>
+        <Modal title="Criar no Nexo" onClose={() => setShowNew(false)}>
           <form
             onSubmit={e => {
               e.preventDefault();
               create();
             }}
           >
-            <div className="kind-picker">
-              <button
-                type="button"
-                className={newKind === 'note' ? 'selected' : ''}
-                onClick={() => setNewKind('note')}
-              >
-                <FileText />
-                Nota
-              </button>
-              <button
-                type="button"
-                className={newKind === 'sheet' ? 'selected' : ''}
-                onClick={() => setNewKind('sheet')}
-              >
-                <Table2 />
-                Planilha
-              </button>
+            <div className="kind-picker" role="group" aria-label="O que você quer criar?">
+              {([
+                { kind: 'note', label: 'Nota', Icon: FileText },
+                { kind: 'sheet', label: 'Planilha', Icon: Table2 },
+                { kind: 'folder', label: 'Pasta', Icon: FolderPlus },
+              ] as const).map(({ kind, label, Icon }) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={newKind === kind ? 'selected' : ''}
+                  aria-pressed={newKind === kind}
+                  onClick={() => setNewKind(kind)}
+                >
+                  <Icon aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
             </div>
             <label>
-              Título
+              {newKind === 'folder' ? 'Nome da pasta' : 'Título'}
               <input
                 autoFocus
                 required
                 maxLength={500}
-                placeholder={newKind === 'sheet' ? 'Ex.: Planejamento mensal' : 'Ex.: Ideias para o projeto'}
+                placeholder={newKind === 'folder' ? 'Ex.: Estudos' : newKind === 'sheet' ? 'Ex.: Planejamento mensal' : 'Ex.: Ideias para o projeto'}
                 value={newTitle}
                 onChange={e => setNewTitle(e.target.value)}
               />
             </label>
+            {newKind !== 'folder' && (
+              <label>
+                Pasta de destino
+                <select value={newFolder} onChange={e => setNewFolder(e.target.value)}>
+                  <option value="">Sem pasta</option>
+                  {folders.map(path => <option key={path} value={path}>{path}</option>)}
+                </select>
+              </label>
+            )}
             <button className="primary wide" type="submit">
-              Criar {newKind === 'sheet' ? 'planilha' : 'nota'} <ArrowUpRight size={16} />
+              Criar {newKind === 'folder' ? 'pasta' : newKind === 'sheet' ? 'planilha' : 'nota'} <ArrowUpRight size={16} />
             </button>
           </form>
         </Modal>
       )}
 
-      {showFolder && (
-        <Modal title="Uma pasta para organizar" onClose={() => setShowFolder(false)}>
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              vault.addFolder(folderName);
-              setFolderName('');
-              setShowFolder(false);
-            }}
-          >
-            <label>
-              Nome da pasta
-              <input
-                autoFocus
-                required
-                maxLength={500}
-                placeholder="Ex.: Estudos, Projetos…"
-                value={folderName}
-                onChange={e => setFolderName(e.target.value)}
-              />
-            </label>
-            <button className="primary wide">Criar pasta</button>
-          </form>
-        </Modal>
-      )}
     </div>
   );
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     ref.current?.showModal();
   }, []);
@@ -1672,13 +1669,14 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
     <dialog
       ref={ref}
       className="modal"
+      aria-labelledby={titleId}
       onCancel={onClose}
       onClick={e => {
         if (e.target === ref.current) onClose();
       }}
     >
       <div className="modal-head">
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <IconButton label="Fechar" onClick={onClose}>
           <X size={19} />
         </IconButton>

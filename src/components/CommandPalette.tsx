@@ -5,6 +5,7 @@ import {
   CalendarDays,
   FileText,
   Folder,
+  FolderPlus,
   Hash,
   House,
   Moon,
@@ -27,7 +28,7 @@ export interface CommandPaletteProps {
   tags: string[];
   dark: boolean;
   onOpenNote: (id: string) => void;
-  onCreate: (kind: 'note' | 'sheet') => void;
+  onCreate: (kind: 'note' | 'sheet' | 'folder') => void;
   onDaily: () => void;
   onGoHome: () => void;
   onGoGraph: () => void;
@@ -127,6 +128,10 @@ export default function CommandPalette({
                   <Command.Item value="Nova planilha tabela calculo" onSelect={() => run(() => onCreate('sheet'))}>
                     <Table2 size={15} />
                     <span>Nova planilha</span>
+                  </Command.Item>
+                  <Command.Item value="Nova pasta criar organizar" onSelect={() => run(() => onCreate('folder'))}>
+                    <FolderPlus size={15} />
+                    <span>Criar pasta</span>
                   </Command.Item>
                   <Command.Item value="Nota do dia diario hoje" onSelect={() => run(onDaily)}>
                     <CalendarDays size={15} />

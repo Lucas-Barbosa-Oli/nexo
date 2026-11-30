@@ -499,7 +499,18 @@
   border-color: var(--selection-line);
   color: var(--accent);
 }
-.start-actions { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 13px; }
+.start-actions { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 13px; }
+.kind-picker button { justify-content: center; padding-inline: 8px; }
+.modal select {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--subtle);
+  color: var(--text);
+}
 .start-action {
   --card: #f9e6dc; --card-ink: #7e3221; --card-icon: #f1cbbb;
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 7px;
