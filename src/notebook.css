@@ -274,8 +274,8 @@
   font-size: clamp(1rem, 1.45vw, 1.25rem);
   line-height: 1.3;
   color: var(--strong);
-  text-transform: capitalize;
 }
+.agenda-month-header h2::first-letter, .agenda-events h2::first-letter { text-transform: uppercase; }
 .agenda-events > header > svg { color: var(--accent); flex: none; }
 .agenda-month-actions { display: flex; align-items: center; gap: 4px; }
 .agenda-month-actions .icon-button { width: 38px; height: 38px; }
@@ -310,7 +310,19 @@
   font-weight: 700;
 }
 .agenda-day[aria-current='date'] .agenda-date-number { color: #fff; background: var(--action); border-radius: 50%; }
-.agenda-day-count { min-width: 15px; font-size: .7rem; font-weight: 700; color: var(--accent); }
+.agenda-day-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--accent);
+  font-size: .65rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.agenda-day[aria-pressed='true'] .agenda-day-count { background: var(--paper); }
 .agenda-day-title {
   grid-column: 1 / -1;
   font-size: .72rem;
@@ -360,7 +372,7 @@
 .agenda-transcript { color: var(--muted); font-size: .87rem; overflow-wrap: anywhere; }
 .agenda-transcript summary { cursor: pointer; color: var(--accent); }
 .agenda-progress { flex-basis: 100%; margin: 0; color: var(--muted); }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.agenda-page .visually-hidden { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 870px) {
   .agenda-layout { grid-template-columns: minmax(0, 1fr); }
@@ -378,6 +390,7 @@
   .agenda-day { min-height: 47px; padding: 3px; }
   .agenda-day-title { display: none; }
   .agenda-top { margin-bottom: 16px; }
+  .agenda-actions button { padding-inline: 10px; font-size: .85rem; }
   .agenda-month-header { padding: 9px 10px; gap: 5px; }
   .agenda-month-actions .icon-button { width: 34px; }
 }
