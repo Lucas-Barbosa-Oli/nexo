@@ -198,10 +198,13 @@ function PasswordReset({ done }: { done: () => void }) {
         <Brand size="md" />
         <h2 style={{ marginTop: 22 }}>Uma nova senha</h2>
         <p>Escolha uma senha com pelo menos 8 caracteres para voltar ao seu espaço.</p>
-        <label>
-          Nova senha
+        <div className="auth-password">
+          <label htmlFor="reset-password">Nova senha</label>
           <div className="password-field">
             <input
+              id="reset-password"
+              name="password"
+              autoComplete="new-password"
               type={showPass ? 'text' : 'password'}
               minLength={8}
               required
@@ -217,7 +220,7 @@ function PasswordReset({ done }: { done: () => void }) {
               {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
-        </label>
+        </div>
         <button className="primary wide">Salvar senha</button>
         <p className="form-message" role="status">{msg}</p>
       </form>
@@ -240,9 +243,27 @@ function Auth({
   const [showPass, setShowPass] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const loginModeRef = useRef<HTMLButtonElement>(null);
+  const previousMode = useRef(mode);
+
+  useEffect(() => {
+    if (previousMode.current === mode) return;
+    if (mode === 'reset') emailRef.current?.focus();
+    else if (previousMode.current === 'reset') loginModeRef.current?.focus();
+    previousMode.current = mode;
+  }, [mode]);
+
+  function changeMode(nextMode: typeof mode) {
+    if (busy || nextMode === mode) return;
+    setMode(nextMode);
+    setMsg('');
+    setShowPass(false);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMsg('');
     try {
@@ -290,28 +311,23 @@ function Auth({
 
       <form className="auth-card" onSubmit={submit}>
         {mode !== 'reset' && (
-          <div className="auth-tabs" role="tablist" aria-label="Modo de acesso">
+          <div className="auth-tabs" role="group" aria-label="Modo de acesso">
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === 'login'}
+              ref={loginModeRef}
+              disabled={busy}
+              aria-pressed={mode === 'login'}
               className={mode === 'login' ? 'active' : ''}
-              onClick={() => {
-                setMode('login');
-                setMsg('');
-              }}
+              onClick={() => changeMode('login')}
             >
               Entrar
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === 'signup'}
+              disabled={busy}
+              aria-pressed={mode === 'signup'}
               className={mode === 'signup' ? 'active' : ''}
-              onClick={() => {
-                setMode('signup');
-                setMsg('');
-              }}
+              onClick={() => changeMode('signup')}
             >
               Criar conta
             </button>
@@ -330,6 +346,8 @@ function Auth({
         <label>
           E-mail
           <input
+            ref={emailRef}
+            name="email"
             type="email"
             autoComplete="email"
             required
@@ -340,10 +358,12 @@ function Auth({
         </label>
 
         {mode !== 'reset' && (
-          <label>
-            Senha
+          <div className="auth-password">
+            <label htmlFor="auth-password">Senha</label>
             <div className="password-field">
               <input
+                id="auth-password"
+                name="password"
                 type={showPass ? 'text' : 'password'}
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 minLength={8}
@@ -361,7 +381,7 @@ function Auth({
                 {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
-          </label>
+          </div>
         )}
 
         <button className="primary" disabled={busy}>
@@ -383,20 +403,16 @@ function Auth({
           {mode === 'reset' ? (
             <button
               type="button"
-              onClick={() => {
-                setMode('login');
-                setMsg('');
-              }}
+              disabled={busy}
+              onClick={() => changeMode('login')}
             >
               ← Voltar para entrar
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => {
-                setMode('reset');
-                setMsg('');
-              }}
+              disabled={busy}
+              onClick={() => changeMode('reset')}
             >
               Esqueci minha senha
             </button>
@@ -404,7 +420,7 @@ function Auth({
         </div>
 
         <div className="separator">ou conheça primeiro</div>
-        <button type="button" className="secondary wide" onClick={onDemo}>
+        <button type="button" className="secondary wide" disabled={busy} onClick={onDemo}>
           Explorar demonstração <ChevronRight size={16} />
         </button>
         <p className="fine">Na demonstração, as notas ficam somente neste navegador.</p>

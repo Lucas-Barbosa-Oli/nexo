@@ -289,6 +289,14 @@
   color: var(--strong);
   box-shadow: 0 2px 6px rgba(41, 35, 33, 0.08);
 }
+.auth-password {
+  margin: 18px 0;
+}
+
+.auth-card .auth-password label {
+  margin: 0;
+}
+
 .password-field {
   position: relative;
   margin-top: 8px;
