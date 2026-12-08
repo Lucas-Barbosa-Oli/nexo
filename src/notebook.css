@@ -1,26 +1,4 @@
 :root {
-  --bg: #edf2f6;
-  --paper: #fff;
-  --side: #e9eff5;
-  --subtle: #f5f8fb;
-  --line: #d3dee8;
-  --muted: #485e73;
-  --text: #21374c;
-  --strong: #12283f;
-  --accent: #174982;
-  --soft: #e0edf9;
-  --action: #194f8c;
-  --action-hover: #133c70;
-  --selection-line: #5e86b1;
-  --graph-grid: #d1e0ed;
-  --graph-edge: #6483a0;
-  --graph-note: #346aab;
-  --graph-sheet: #1a7869;
-  --notebook-cover: #122c48;
-  --notebook-cover-line: #456384;
-  --notebook-cover-text: #f3f8ff;
-  --notebook-cover-muted: #c4d7ea;
-  --notebook-cover-accent: #a7caf2;
   --notebook-danger: #a32130;
   --notebook-radius: 14px;
   --notebook-pad: clamp(16px, 3vw, 44px);
@@ -28,52 +6,15 @@
 }
 
 [data-theme='dark'] {
-  --bg: #101a26;
-  --paper: #182636;
-  --side: #101e2e;
-  --subtle: #203146;
-  --line: #344a61;
-  --muted: #b4c7da;
-  --text: #e3ecf6;
-  --strong: #f6faff;
-  --accent: #b2d4ff;
-  --soft: #263e57;
-  --action: #265b9c;
-  --action-hover: #2a62a6;
-  --selection-line: #688bb2;
-  --graph-grid: #31465b;
-  --graph-edge: #88a3bf;
-  --graph-note: #a7cafa;
-  --graph-sheet: #7bdbc6;
-  --notebook-cover: #0b192b;
-  --notebook-cover-line: #355475;
   --notebook-danger: #ff9ba3;
 }
 
-.workspace .sidebar {
-  background: var(--notebook-cover);
-  color: var(--notebook-cover-text);
-  --strong: var(--notebook-cover-text);
-  --muted: var(--notebook-cover-muted);
-  --accent: var(--notebook-cover-accent);
-  --paper: #203e5d;
-  --soft: #284767;
-  --subtle: #172f49;
-  --line: var(--notebook-cover-line);
-}
 .workspace .sidebar .nav-item { min-height: 39px; border-radius: 6px; }
-.workspace .sidebar .nav-item.selected { background: var(--soft); box-shadow: inset 2px 0 var(--accent); }
-.workspace .sidebar .new-note { background: #e3efff; color: #122c48; box-shadow: none; }
-.workspace .sidebar .new-note:hover { background: #fff; color: #122c48; }
 .workspace .sidebar .section-label { letter-spacing: .11em; }
-.workspace .sidebar .quick-search { background: var(--subtle); }
 .workspace .topbar { background: var(--paper); }
 .workspace .main[data-view='home'] { background: var(--bg); }
 
 .start-page .start-header {
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-top: 5px solid var(--action);
   border-radius: var(--notebook-radius);
   box-shadow: none;
 }
@@ -83,8 +24,8 @@
   letter-spacing: -.055em;
   line-height: 1.06;
 }
-.start-page .start-action { background: var(--paper); border-color: var(--line); border-radius: 10px; }
-.start-page .start-action:hover { border-color: var(--selection-line); box-shadow: none; }
+.start-page .start-action { border-radius: 10px; }
+.start-page .start-action:hover { box-shadow: none; }
 .start-page .start-stats { border-radius: 6px; }
 
 .auth-page:not(.auth-page-single) {
@@ -92,7 +33,6 @@
   align-items: stretch;
   gap: 0;
   padding: 0;
-  background: var(--bg);
 }
 .auth-page .auth-story {
   display: flex;
@@ -102,15 +42,10 @@
   max-width: none;
   min-height: min(100dvh, 760px);
   padding: clamp(30px, 6vw, 90px);
-  background: var(--notebook-cover);
-  color: var(--notebook-cover-text);
 }
 .auth-page .auth-story .brand { margin: 0 0 clamp(30px, 6vh, 60px); }
-.auth-page .auth-story .brand-wordmark,
-.auth-page .auth-story h1 { color: var(--notebook-cover-text); }
-.auth-page .auth-story .brand-dot { color: var(--notebook-cover-accent); }
 .auth-page .auth-story h1 { font-size: clamp(2.55rem, 5.7vw, 6.8rem); line-height: 1.04; letter-spacing: -.055em; margin: 0; }
-.auth-page .auth-story > p { font-size: 1rem; color: var(--notebook-cover-muted); margin-top: 19px; }
+.auth-page .auth-story > p { font-size: 1rem; margin-top: 19px; }
 .auth-page:not(.auth-page-single) .auth-card {
   align-self: center;
   justify-self: center;
@@ -131,11 +66,11 @@
   display: flex;
   gap: 14px;
   padding: 13px 0;
-  border-top: 1px solid var(--notebook-cover-line);
+  border-top: 1px solid var(--line);
 }
-.nexo-auth-index svg { flex: none; margin-top: 3px; color: var(--notebook-cover-accent); }
+.nexo-auth-index svg { flex: none; margin-top: 3px; color: var(--accent); }
 .nexo-auth-index strong { display: block; font-size: 14px; }
-.nexo-auth-index small { display: block; margin-top: 4px; color: var(--notebook-cover-muted); font-size: 13px; }
+.nexo-auth-index small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; }
 
 .notebook-loading { padding: var(--notebook-pad); color: var(--muted); }
 
