@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   ArrowRight,
   CalendarDays,
+  CalendarRange,
   FileText,
   FolderPlus,
   Network,
@@ -45,6 +46,7 @@ export default function StartPage({
   onGraph,
   onLibrary,
   onDaily,
+  onAgenda,
   onOpen,
   formatDate,
   isDemo = false,
@@ -58,6 +60,7 @@ export default function StartPage({
   onGraph: () => void;
   onLibrary: () => void;
   onDaily: () => void;
+  onAgenda?: () => void;
   onOpen: (id: string) => void;
   formatDate: (date: string) => string;
   isDemo?: boolean;
@@ -112,6 +115,14 @@ export default function StartPage({
       tone: 'peach',
       featured: true,
     },
+    ...(onAgenda ? [{
+      title: 'Abrir agenda',
+      detail: 'Marque compromissos ou adicione por áudio.',
+      icon: CalendarRange,
+      action: onAgenda,
+      tone: 'blue',
+      featured: false,
+    }] : []),
     {
       title: 'Criar planilha',
       detail: 'Organize valores e faça cálculos.',

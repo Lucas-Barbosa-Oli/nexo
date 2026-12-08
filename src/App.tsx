@@ -1,7 +1,8 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -17,14 +18,12 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   BookOpen,
-  Calculator,
   CalendarDays,
+  CalendarRange,
   Check,
   ChevronRight,
   Cloud,
   CloudOff,
-  Code2,
-  Columns2,
   Download,
   Eye,
   EyeOff,
@@ -35,13 +34,10 @@ import {
   House,
   Laptop,
   Link2,
-  List,
-  ListOrdered,
   LogOut,
   Maximize2,
   Menu,
   Minimize2,
-  Minus,
   Moon,
   Network,
   PanelLeftClose,
@@ -49,7 +45,6 @@ import {
   PanelRightOpen,
   PenLine,
   Plus,
-  Quote,
   Search,
   Settings,
   Star,
@@ -68,8 +63,8 @@ import { supabase } from './integrations/supabase/client';
 import { Vault, type Note } from './lib/vault';
 import { createCloudBackend } from './lib/cloud-backend';
 import { buildLinkIndex, normTitle } from './lib/links';
-import { calculate, formatNumber } from './lib/formula';
-import { renderMarkdown } from './lib/markdown';
+import { attachmentInsertion, createAttachmentStore } from './lib/note-attachments';
+import Modal from './components/WorkspaceDialog';
 import {
   colName,
   computeSheet,
@@ -79,6 +74,9 @@ import {
   refName,
   sheetToCsv,
 } from './lib/sheet';
+
+const Agenda = lazy(() => import('./components/Agenda'));
+const NoteEditor = lazy(() => import('./components/NoteEditor'));
 
 function download(name: string, content: string, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -306,11 +304,9 @@ function Auth({
       <div className="auth-story">
         <Brand size="lg" />
         <h1>
-          Seu caderno,
-          <br />
-          em qualquer lugar.
+          Notas e agenda<br /> no mesmo lugar.
         </h1>
-        <p>Escreva notas, conecte ideias e mantenha seus documentos sincronizados em um espaço tranquilo.</p>
+        <p>Escreva, cole imagens nas notas e transforme um áudio em compromisso.</p>
         <AuthShowcase />
       </div>
 
@@ -504,6 +500,7 @@ function Workspace({
   onExit?: () => Promise<void>;
 }) {
   const [vault] = useState(() => new Vault(scope, scope === 'demo' ? null : createCloudBackend(scope), localStorage));
+  const [attachments] = useState(() => createAttachmentStore(scope));
   const state = useSyncExternalStore(vault.subscribe, vault.getSnapshot);
   const [selected, setSelected] = useState<string | null>(localStorage.getItem('nexo:selected:' + scope));
   const [view, setView] = useState('home');
@@ -514,7 +511,6 @@ function Workspace({
   const [collapsed, setCollapsed] = useState(false);
   const [right, setRight] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
-  const [editing, setEditing] = useState<'write' | 'read' | 'split'>('read');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -616,16 +612,13 @@ function Workspace({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         if (!showNew) newDocument('note');
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e' && view === 'notes' && note?.kind === 'note' && !note.deleted_at) {
-        e.preventDefault();
-        setEditing(cur => (cur === 'read' ? 'write' : 'read'));
       } else if (e.key === 'Escape' && focusMode && !paletteOpen && !showNew) {
         setFocusMode(false);
       }
     };
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
-  }, [view, note, focusMode, paletteOpen, showNew, newDocument]);
+  }, [focusMode, paletteOpen, showNew, newDocument]);
 
   function markNoteCreated() {
     setHasCreatedNote(true);
@@ -634,7 +627,6 @@ function Workspace({
 
   function open(id: string) {
     setSelected(id);
-    setEditing('read');
     setView('notes');
     setMenu(false);
   }
@@ -642,6 +634,12 @@ function Workspace({
   function goHome() {
     setFocusMode(false);
     setView('home');
+    setMenu(false);
+  }
+
+  function goAgenda() {
+    setFocusMode(false);
+    setView('agenda');
     setMenu(false);
   }
 
@@ -659,7 +657,6 @@ function Workspace({
     markNoteCreated();
     setFilter('all');
     open(n.id);
-    setEditing('write');
     setPendingFocus({ id: n.id, target: focus });
     if (first) notify('Primeira nota criada! Já está pronta para escrever.');
   }
@@ -686,7 +683,6 @@ function Workspace({
     if (!existing) markNoteCreated();
     vault.addFolder('Diário');
     open(n.id);
-    setEditing('write');
     setPendingFocus({ id: n.id, target: 'body' });
   }
 
@@ -712,7 +708,6 @@ function Workspace({
     });
     if (newKind === 'note') markNoteCreated();
     open(n.id);
-    setEditing('write');
     if (newKind === 'note') setPendingFocus({ id: n.id, target: 'body' });
     setShowNew(false);
     setNewTitle('');
@@ -823,6 +818,7 @@ function Workspace({
       type="button"
       className={'nav-item ' + (view === id || (view === 'library' && filter === id) ? 'selected' : '')}
       onClick={action}
+      aria-current={view === id || (view === 'library' && filter === id) ? 'page' : undefined}
     >
       {icon}
       <span>{label}</span>
@@ -882,6 +878,7 @@ function Workspace({
             {nav('home', 'Início', <House size={17} />, goHome)}
             {nav('all', 'Biblioteca', <FileText size={17} />, () => browseDocuments(), live.length)}
             {nav('favorites', 'Favoritas', <Star size={17} />, () => browseDocuments('favorites'))}
+            {nav('agenda', 'Agenda', <CalendarRange size={17} />, goAgenda)}
             {nav('daily', 'Nota do dia', <CalendarDays size={17} />, daily)}
             {nav('graph', 'Conexões', <Network size={17} />, () => {
               setFocusMode(false);
@@ -974,7 +971,9 @@ function Workspace({
               <strong>
                 {view === 'home'
                   ? 'Início'
-                  : view === 'library'
+                  : view === 'agenda'
+                    ? 'Agenda'
+                    : view === 'library'
                     ? 'Biblioteca'
                     : view === 'graph'
                       ? 'Conexões'
@@ -1082,16 +1081,21 @@ function Workspace({
             onGraph={() => setView('graph')}
             onLibrary={() => browseDocuments()}
             onDaily={daily}
+            onAgenda={goAgenda}
             onOpen={open}
           />
+        ) : view === 'agenda' ? (
+          <Suspense fallback={<p className="notebook-loading" role="status">Abrindo agenda…</p>}>
+            <Agenda scope={scope} />
+          </Suspense>
         ) : view === 'settings' ? (
           <section className="settings-page">
             <h1>Configurações</h1>
             <div className="settings-grid">
               <article>
                 <Download />
-                <h3>Backup completo</h3>
-                <p>Exporte notas e planilhas, incluindo a lixeira, em um arquivo JSON.</p>
+                <h3>Backup de documentos</h3>
+                <p>Exporte o texto das notas e planilhas, incluindo a lixeira. Baixe os anexos pelo editor.</p>
                 <button
                   type="button"
                   className="secondary"
@@ -1334,25 +1338,6 @@ function Workspace({
                       <span className="fine">{note.kind === 'sheet' ? 'PLANILHA' : 'NOTA'}</span>
                     </div>
                     <div className="toolbar-right">
-                      {note.kind === 'note' && !note.deleted_at && (
-                        <div className="segmented" role="group" aria-label="Modo de visualização">
-                          <IconButton label="Escrever (⌘E)" active={editing === 'write'} onClick={() => setEditing('write')}>
-                            <PenLine size={15} />
-                            <span>Editar</span>
-                          </IconButton>
-                          <IconButton label="Ler (⌘E)" active={editing === 'read'} onClick={() => setEditing('read')}>
-                            <Eye size={15} />
-                            <span>Ler</span>
-                          </IconButton>
-                          <IconButton
-                            label="Escrever e visualizar lado a lado"
-                            active={editing === 'split'}
-                            onClick={() => setEditing('split')}
-                          >
-                            <Columns2 size={15} />
-                          </IconButton>
-                        </div>
-                      )}
                       {!note.deleted_at && (
                         <IconButton
                           label={focusMode ? 'Sair do modo foco (Esc)' : 'Modo foco'}
@@ -1432,7 +1417,7 @@ function Workspace({
                           placeholder="Sem título"
                           onChange={e => vault.updateNote(note.id, { title: e.target.value })}
                           onKeyDown={e => {
-                            if (e.key === 'Enter' && note.kind === 'note' && editing !== 'read') {
+                            if (e.key === 'Enter' && note.kind === 'note') {
                               e.preventDefault();
                               setPendingFocus({ id: note.id, target: 'body' });
                             }
@@ -1464,20 +1449,26 @@ function Workspace({
                           update={content => vault.updateNote(note.id, { content })}
                         />
                       ) : (
-                        <Editor
-                          key={note.id}
-                          note={note}
-                          mode={editing}
-                          titles={new Set(links.byTitle.keys())}
-                          titleDisplayMap={
-                            new Map(live.map(n => [normTitle(n.title), n.title]))
-                          }
-                          autoFocusBody={pendingFocus?.id === note.id && pendingFocus.target === 'body'}
-                          onFocusedBody={() => setPendingFocus(null)}
-                          onChange={content => vault.updateNote(note.id, { content })}
-                          onWiki={openWiki}
-                          onStartEdit={() => setEditing('write')}
-                        />
+                        <Suspense fallback={<p className="notebook-loading" role="status">Abrindo nota…</p>}>
+                          <NoteEditor
+                            key={note.id}
+                            noteId={note.id}
+                            content={note.content}
+                            attachments={attachments}
+                            titles={live.filter(item => item.id !== note.id).map(item => item.title)}
+                            autoFocusBody={pendingFocus?.id === note.id && pendingFocus.target === 'body'}
+                            onFocusedBody={() => setPendingFocus(null)}
+                            onChange={content => vault.updateNote(note.id, { content })}
+                            onWiki={openWiki}
+                            onAppendAttachments={references => {
+                              const target = vault.getSnapshot().notes[note.id];
+                              if (!target) return false;
+                              const { content } = target;
+                              vault.updateNote(note.id, { content: content + attachmentInsertion(content, content.length, references) });
+                              return true;
+                            }}
+                          />
+                        </Suspense>
                       )}
 
                       <footer className="document-footer">
@@ -1588,9 +1579,9 @@ function Workspace({
           <Search size={20} />
           Buscar
         </button>
-        <button type="button" className={view === 'graph' ? 'selected' : ''} onClick={() => setView('graph')}>
-          <Network size={20} />
-          Conexões
+        <button type="button" className={view === 'agenda' ? 'selected' : ''} onClick={goAgenda} aria-current={view === 'agenda' ? 'page' : undefined}>
+          <CalendarRange size={20} />
+          Agenda
         </button>
       </nav>
 
@@ -1613,6 +1604,7 @@ function Workspace({
         onOpenNote={open}
         onCreate={kind => newDocument(kind)}
         onDaily={daily}
+        onGoAgenda={goAgenda}
         onGoHome={goHome}
         onGoGraph={() => {
           setFocusMode(false);
@@ -1681,393 +1673,6 @@ function Workspace({
       )}
 
     </div>
-  );
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className="modal"
-      aria-labelledby={titleId}
-      onCancel={onClose}
-      onClick={e => {
-        if (e.target === ref.current) onClose();
-      }}
-    >
-      <div className="modal-head">
-        <h2 id={titleId}>{title}</h2>
-        <IconButton label="Fechar" onClick={onClose}>
-          <X size={19} />
-        </IconButton>
-      </div>
-      {children}
-    </dialog>
-  );
-}
-
-function Editor({
-  note,
-  mode,
-  titles,
-  titleDisplayMap,
-  autoFocusBody,
-  onFocusedBody,
-  onChange,
-  onWiki,
-  onStartEdit,
-}: {
-  note: Note;
-  mode: 'write' | 'read' | 'split';
-  titles: Set<string>;
-  titleDisplayMap: Map<string, string>;
-  autoFocusBody?: boolean;
-  onFocusedBody?: () => void;
-  onChange: (s: string) => void;
-  onWiki: (s: string) => void;
-  onStartEdit: () => void;
-}) {
-  const [calc, setCalc] = useState(false);
-  const [expression, setExpression] = useState('');
-  const [suggest, setSuggest] = useState('');
-  const [suggestIndex, setSuggestIndex] = useState(0);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const html = useMemo(() => renderMarkdown(note.content, titles), [note.content, [...titles].join('|')]);
-  const result = expression ? calculate(expression) : null;
-
-  const suggestions = useMemo(() => {
-    if (!suggest) return [];
-    const needle = suggest.toLocaleLowerCase('pt-BR');
-    return [...titles]
-      .filter(t => t.includes(needle))
-      .slice(0, 5)
-      .map(key => titleDisplayMap.get(key) ?? key);
-  }, [suggest, titles, titleDisplayMap]);
-
-  useEffect(() => {
-    setSuggestIndex(0);
-  }, [suggest]);
-
-  useEffect(() => {
-    if (autoFocusBody && mode !== 'read' && ref.current) {
-      const el = ref.current;
-      requestAnimationFrame(() => {
-        el.focus();
-        const end = el.value.length;
-        el.setSelectionRange(end, end);
-        onFocusedBody?.();
-      });
-    }
-  }, [autoFocusBody, mode, onFocusedBody]);
-
-  function wrapOrInsert(before: string, after: string, fallback: string) {
-    const el = ref.current;
-    const start = el?.selectionStart ?? note.content.length;
-    const end = el?.selectionEnd ?? start;
-    const selectedText = note.content.slice(start, end);
-    const inner = selectedText || fallback;
-    const next = note.content.slice(0, start) + before + inner + after + note.content.slice(end);
-    onChange(next);
-    requestAnimationFrame(() => {
-      el?.focus();
-      const selStart = start + before.length;
-      const selEnd = selStart + inner.length;
-      el?.setSelectionRange(selStart, selEnd);
-    });
-  }
-
-  function insert(s: string) {
-    const el = ref.current;
-    const start = el?.selectionStart ?? note.content.length;
-    const end = el?.selectionEnd ?? start;
-    onChange(note.content.slice(0, start) + s + note.content.slice(end));
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(start + s.length, start + s.length);
-    });
-  }
-
-  function applyLinePrefix(kind: 'bullet' | 'numbered' | 'task' | 'quote') {
-    const el = ref.current;
-    const content = note.content;
-    const start = el?.selectionStart ?? content.length;
-    const end = el?.selectionEnd ?? start;
-    const lineStart = content.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-    const nextNewline = content.indexOf('\n', end);
-    const lineEnd = nextNewline === -1 ? content.length : nextNewline;
-    const block = content.slice(lineStart, lineEnd);
-    const lines = block.split('\n');
-    const transformed = lines
-      .map((line, i) => {
-        const clean = line.replace(/^(\s*)(?:[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+\.\s+|>\s+)/, '$1');
-        const indent = /^(\s*)/.exec(clean)?.[1] ?? '';
-        const body = clean.slice(indent.length);
-        if (kind === 'bullet') return `${indent}- ${body}`;
-        if (kind === 'numbered') return `${indent}${i + 1}. ${body}`;
-        if (kind === 'task') return `${indent}- [ ] ${body}`;
-        return `${indent}> ${body}`;
-      })
-      .join('\n');
-    const next = content.slice(0, lineStart) + transformed + content.slice(lineEnd);
-    onChange(next);
-    requestAnimationFrame(() => {
-      el?.focus();
-      const cursor = lineStart + transformed.length;
-      el?.setSelectionRange(cursor, cursor);
-    });
-  }
-
-  function acceptSuggestion(label: string) {
-    const el = ref.current;
-    if (!el) return;
-    const p = el.selectionStart;
-    const next = note.content.slice(0, p - suggest.length) + label + ']]' + note.content.slice(p);
-    onChange(next);
-    setSuggest('');
-    requestAnimationFrame(() => {
-      el.focus();
-      const cursor = p - suggest.length + label.length + 2;
-      el.setSelectionRange(cursor, cursor);
-    });
-  }
-
-  function handleTextareaKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
-    if (suggestions.length > 0) {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSuggestIndex(i => (i + 1) % suggestions.length);
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSuggestIndex(i => (i - 1 + suggestions.length) % suggestions.length);
-        return;
-      }
-      if (e.key === 'Enter' || e.key === 'Tab') {
-        e.preventDefault();
-        acceptSuggestion(suggestions[suggestIndex] ?? suggestions[0]);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setSuggest('');
-        return;
-      }
-    }
-    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-      const el = e.currentTarget;
-      const pos = el.selectionStart;
-      if (pos === el.selectionEnd) {
-        const lineStart = note.content.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
-        const currentLine = note.content.slice(lineStart, pos);
-        const taskMatch = /^(\s*)([-*]\s+\[[ xX]\]\s+)(.*)$/.exec(currentLine);
-        const numMatch = /^(\s*)(\d+)\.\s+(.*)$/.exec(currentLine);
-        const bulletMatch = /^(\s*)([-*])\s+(.*)$/.exec(currentLine);
-        if (taskMatch) {
-          e.preventDefault();
-          if (!taskMatch[3].trim()) {
-            const next = note.content.slice(0, lineStart) + note.content.slice(pos);
-            onChange(next);
-            requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
-          } else {
-            insert(`\n${taskMatch[1]}- [ ] `);
-          }
-          return;
-        }
-        if (numMatch) {
-          e.preventDefault();
-          if (!numMatch[3].trim()) {
-            const next = note.content.slice(0, lineStart) + note.content.slice(pos);
-            onChange(next);
-            requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
-          } else {
-            insert(`\n${numMatch[1]}${Number(numMatch[2]) + 1}. `);
-          }
-          return;
-        }
-        if (bulletMatch) {
-          e.preventDefault();
-          if (!bulletMatch[3].trim()) {
-            const next = note.content.slice(0, lineStart) + note.content.slice(pos);
-            onChange(next);
-            requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
-          } else {
-            insert(`\n${bulletMatch[1]}${bulletMatch[2]} `);
-          }
-          return;
-        }
-      }
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-      e.preventDefault();
-      wrapOrInsert('**', '**', 'texto em destaque');
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
-      e.preventDefault();
-      wrapOrInsert('*', '*', 'texto em itálico');
-    }
-  }
-
-  function toggleTaskAtIndex(checkboxIndex: number) {
-    let seen = 0;
-    const updated = note.content.replace(/^(\s*[-*]\s+\[)( |x|X)(\])/gm, (match, pre, stateChar, post) => {
-      if (seen++ !== checkboxIndex) return match;
-      return `${pre}${stateChar === ' ' ? 'x' : ' '}${post}`;
-    });
-    if (updated !== note.content) onChange(updated);
-  }
-
-  return (
-    <>
-      {mode !== 'read' && (
-        <>
-          <p className="editor-hint">
-            Use <code>[[Título da nota]]</code> para conectar ideias e <code>#tema</code> para organizar.
-          </p>
-          <div className="format-toolbar">
-            <div>
-              <button type="button" onClick={() => wrapOrInsert('**', '**', 'texto em destaque')} title="Negrito (⌘B)">
-                <b>B</b>
-              </button>
-              <button type="button" onClick={() => wrapOrInsert('*', '*', 'texto em itálico')} title="Itálico (⌘I)">
-                <i>I</i>
-              </button>
-              <button type="button" onClick={() => insert('\n## Título\n')} title="Subtítulo">
-                H₂
-              </button>
-              <button type="button" onClick={() => wrapOrInsert('`', '`', 'código')} title="Código">
-                <Code2 size={15} />
-              </button>
-              <span />
-              <button type="button" onClick={() => applyLinePrefix('bullet')} title="Lista com marcadores" aria-label="Lista com marcadores">
-                <List size={16} />
-              </button>
-              <button type="button" onClick={() => applyLinePrefix('numbered')} title="Lista numerada" aria-label="Lista numerada">
-                <ListOrdered size={16} />
-              </button>
-              <button type="button" onClick={() => applyLinePrefix('task')} title="Lista de tarefas" aria-label="Lista de tarefas">
-                <Check size={16} />
-              </button>
-              <button type="button" onClick={() => applyLinePrefix('quote')} title="Citação" aria-label="Citação">
-                <Quote size={15} />
-              </button>
-              <button type="button" onClick={() => insert('\n---\n')} title="Linha divisória" aria-label="Linha divisória">
-                <Minus size={15} />
-              </button>
-              <span />
-              <button type="button" onClick={() => wrapOrInsert('[[', ']]', 'Nome da nota')} title="Conectar nota" aria-label="Conectar nota">
-                <Link2 size={16} />
-              </button>
-              <button type="button" onClick={() => wrapOrInsert('$', '$', 'x^2')} title="Inserir fórmula">
-                ƒx
-              </button>
-            </div>
-            <button type="button" className={calc ? 'active' : ''} onClick={() => setCalc(!calc)}>
-              <Calculator size={14} />
-              <span>Calculadora</span>
-            </button>
-          </div>
-          {calc && (
-            <div className="calculator">
-              <input
-                aria-label="Expressão matemática"
-                placeholder="Ex.: (150 + 35) * 2"
-                value={expression}
-                onChange={e => setExpression(e.target.value)}
-              />
-              <strong>{result?.ok ? formatNumber(result.value) : result?.error ?? '='}</strong>
-              <button
-                type="button"
-                disabled={!result?.ok}
-                onClick={() => {
-                  if (result?.ok) insert(`\n${expression} = ${formatNumber(result.value)}\n`);
-                }}
-              >
-                Inserir resultado
-              </button>
-            </div>
-          )}
-        </>
-      )}
-
-      <div className={'editor-content mode-' + mode}>
-        {mode !== 'read' && (
-          <div className="write-pane">
-            <textarea
-              ref={ref}
-              aria-label="Conteúdo da nota"
-              spellCheck
-              placeholder="Comece a escrever. Use [[ para conectar ideias…"
-              value={note.content}
-              onKeyDown={handleTextareaKeyDown}
-              onChange={e => {
-                onChange(e.target.value);
-                const left = e.target.value.slice(0, e.target.selectionStart);
-                const m = /\[\[([^\]\n]*)$/.exec(left);
-                setSuggest(m ? m[1] : '');
-              }}
-            />
-            {suggestions.length > 0 && (
-              <div className="wiki-suggestions" role="listbox" aria-label="Sugestões de notas">
-                {suggestions.map((label, idx) => (
-                  <button
-                    type="button"
-                    key={label}
-                    role="option"
-                    aria-selected={idx === suggestIndex}
-                    className={idx === suggestIndex ? 'active' : ''}
-                    onMouseDown={e => {
-                      e.preventDefault();
-                      acceptSuggestion(label);
-                    }}
-                  >
-                    <FileText size={13} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {mode !== 'write' && (
-          <article
-            className="markdown"
-            onClick={e => {
-              const el = e.target as HTMLElement;
-              if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'checkbox') {
-                const boxes = Array.from(
-                  e.currentTarget.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-                );
-                const idx = boxes.indexOf(el as HTMLInputElement);
-                if (idx >= 0) {
-                  e.preventDefault();
-                  toggleTaskAtIndex(idx);
-                }
-                return;
-              }
-              const target = el.closest('[data-wikilink]');
-              if (target) {
-                e.preventDefault();
-                onWiki(target.getAttribute('data-wikilink')!);
-              }
-            }}
-            onDoubleClick={e => {
-              const el = e.target as HTMLElement;
-              if (mode === 'read' && !el.closest('a, input, button')) {
-                onStartEdit();
-              }
-            }}
-            dangerouslySetInnerHTML={{
-              __html: html || '<p class="muted">Uma página em branco. Clique em Editar ou dê dois cliques para começar.</p>',
-            }}
-          />
-        )}
-      </div>
-    </>
   );
 }
 

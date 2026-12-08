@@ -3,6 +3,7 @@ import { Command } from 'cmdk';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CalendarDays,
+  CalendarRange,
   FileText,
   Folder,
   FolderPlus,
@@ -30,6 +31,7 @@ export interface CommandPaletteProps {
   onOpenNote: (id: string) => void;
   onCreate: (kind: 'note' | 'sheet' | 'folder') => void;
   onDaily: () => void;
+  onGoAgenda: () => void;
   onGoHome: () => void;
   onGoGraph: () => void;
   onGoSettings: () => void;
@@ -48,6 +50,7 @@ export default function CommandPalette({
   onOpenNote,
   onCreate,
   onDaily,
+  onGoAgenda,
   onGoHome,
   onGoGraph,
   onGoSettings,
@@ -132,6 +135,10 @@ export default function CommandPalette({
                   <Command.Item value="Nova pasta criar organizar" onSelect={() => run(() => onCreate('folder'))}>
                     <FolderPlus size={15} />
                     <span>Criar pasta</span>
+                  </Command.Item>
+                  <Command.Item value="Agenda calendario compromissos mes" onSelect={() => run(onGoAgenda)}>
+                    <CalendarRange size={15} />
+                    <span>Abrir agenda</span>
                   </Command.Item>
                   <Command.Item value="Nota do dia diario hoje" onSelect={() => run(onDaily)}>
                     <CalendarDays size={15} />
