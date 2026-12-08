@@ -6,7 +6,7 @@ Produção: https://nexo-second-brain.vercel.app/
 
 ## Executar
 
-Use Node.js 22 ou superior. Crie um projeto Supabase próprio e aplique `database/schema.sql` no SQL Editor do projeto vazio. Copie `.env.example` para `.env.local` e preencha a URL e a chave publicável do seu projeto. Rode `npm ci` e `npm run dev`. Para validar, use `npm test` e `npm run build`.
+Use Node.js 22 ou superior. Aplique `database/schema.sql` no SQL Editor de um projeto Supabase vazio. Em seguida, aplique `database/migrations/20261208_agenda_attachments.sql`. Copie `.env.example` para `.env.local` e preencha a URL e a chave publicável do seu projeto. Rode `npm ci` e `npm run dev`. Para validar, use `npm test` e `npm run build`.
 
 O site abre na demonstração local quando o ambiente não tem a URL e a chave publicável do Supabase. As notas da demonstração ficam no navegador.
 
@@ -29,9 +29,21 @@ O banco aplica políticas de segurança por linha (RLS) em notas, planilhas e pa
 
 O repositório contém o código e um modelo de configuração. Mantenha os arquivos de ambiente, backups pessoais, chaves administrativas e credenciais SMTP fora do Git. O frontend precisa apenas da chave publicável. Para conferir as permissões de um projeto, execute `database/isolation-test.sql` no SQL Editor. O teste simula duas contas e desfaz as alterações ao terminar.
 
-## Limitações desta primeira versão
+## Anexos, agenda e áudio
 
-Não replica todo o Obsidian: não inclui seus plugins, canvas livre, histórico de versões, colaboração simultânea ou upload de anexos. Grafo exibe até 150 notas filtradas. Planilhas até 500 linhas e 52 colunas. Cache local usa localStorage, sujeito à cota do navegador; exporte backups. Importação JSON cria novas cópias, não restaura IDs nem substitui notas existentes. O estado de lixeira no backup é exportado, mas as cópias importadas ficam ativas.
+O bucket privado `note-attachments` aceita arquivos de até 20 MiB no caminho `<user_id>/<note_id>/<arquivo_uuid>`. O aplicativo guarda as referências no Markdown e lê os arquivos com a conta que os enviou. Os arquivos permanecem acessíveis para restauração da nota da lixeira. A exportação Markdown e o backup JSON incluem as referências. Mantenha uma cópia dos arquivos originais para uso fora do Nexo.
+
+A tabela `agenda_events` aceita `id` UUID, `user_id` da sessão, `title` de até 160 caracteres, `event_date` no formato `YYYY-MM-DD`, `event_time` opcional, `description` opcional de até 2.000 caracteres e `completed`. A consulta usa o primeiro dia do mês inclusive e o primeiro dia do mês seguinte exclusivo. Use o mesmo `id` para reenviar uma criação após falha de conexão. Título vazio e dados fora dos limites geram erro de validação. A conta precisa de uma sessão válida para sincronizar a agenda e acessar os anexos.
+
+`draftAgendaFromAudio` devolve a transcrição e uma sugestão para revisão, com data e hora vazias quando a fala é ambígua ou omite esses campos. Por exemplo, «reunião amanhã às nove» produz o título `reunião`, a data de amanhã no fuso do dispositivo e o horário `09:00`. Cada arquivo pode ter até 15 MiB e 60 segundos. A primeira transcrição baixa cerca de 250 MB do modelo Whisper. A gravação é processada no navegador. Ao salvar, o Nexo sincroniza os campos do compromisso.
+
+### Publicação e recuperação
+
+Em um ambiente existente, aplique somente a nova migração antes de publicar o aplicativo. A migração adiciona uma tabela e um bucket e preserva as notas, planilhas e pastas existentes. Rode `database/agenda-isolation-test.sql` para conferir as permissões com duas contas fictícias e reversão dos registros de teste. Em caso de falha no aplicativo, volte à publicação anterior e mantenha a tabela e o bucket para preservar os dados já gravados. Confira a presença da migração no Supabase antes de tentar aplicá-la novamente.
+
+## Limites
+
+O grafo exibe até 150 notas filtradas. Planilhas podem ter até 500 linhas e 52 colunas. O cache local está sujeito à cota do navegador. A importação JSON cria novas cópias ativas com novos identificadores.
 
 A navegação é responsiva, mas instalação/offline em aparelho físico e sincronização autenticada entre aparelhos ainda exigem validação. Testes automatizados cobrem fórmulas, referências, fila offline e conflitos. Banco separado com RLS por proprietário; teste transacional em `database/isolation-test.sql`.
 

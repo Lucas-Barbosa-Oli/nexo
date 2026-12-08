@@ -4,6 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
+  worker: { format: 'es' },
   plugins: [
     react(),
     VitePWA({
@@ -27,6 +28,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2,ttf}'],
+        globIgnores: ['**/agenda-audio.worker-*.js'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },
