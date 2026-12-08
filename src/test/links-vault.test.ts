@@ -121,6 +121,47 @@ describe("isolamento de dados no dispositivo", () => {
 
 
 describe('salvamento durante requisições',()=>{
+ it("envia a exclusão de uma nota cuja criação já foi enviada", async () => {
+  const { backend, rows } = fakeServer();
+  const original = backend.insert;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  backend.insert = async note => {
+   await gate;
+   return original(note);
+  };
+  const vault = new Vault("u1", backend, memStorage());
+  const note = vault.createNote({ title: "Rascunho" });
+  const writing = vault.flush();
+  vault.deleteForever(note.id);
+  release();
+  await writing;
+  await vault.pull();
+  expect(rows.has(note.id)).toBe(false);
+  expect(vault.state.notes[note.id]).toBeUndefined();
+  expect(vault.state.queue).toHaveLength(0);
+ });
+
+ it("ignora uma leitura antiga mesmo após a exclusão ser confirmada", async () => {
+  const { backend } = fakeServer();
+  const vault = new Vault("u1", backend, memStorage());
+  const note = vault.createNote({ title: "Rascunho" });
+  await vault.flush();
+  const snapshot = await backend.list();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  backend.list = async () => {
+   await gate;
+   return snapshot;
+  };
+  const reading = vault.pull();
+  vault.deleteForever(note.id);
+  await vault.flush();
+  release();
+  await reading;
+  expect(vault.state.notes[note.id]).toBeUndefined();
+ });
+
  it('preserva edições feitas durante a criação remota',async()=>{
   const s=fakeServer();let release!:()=>void;const gate=new Promise<void>(r=>release=r);const original=s.backend.insert;
   s.backend.insert=async n=>{await gate;return original(n)};

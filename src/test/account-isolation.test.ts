@@ -15,6 +15,7 @@ it('does not send a stale vault request with another account’s credentials', a
   }
 
   let active = makeSession('account-a');
+  if (!supabase) throw new Error('O Supabase simulado precisa estar configurado.');
   const getSession = vi.spyOn(supabase.auth, 'getSession')
     .mockImplementation(async () => ({ data: { session: active }, error: null }));
   const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>

@@ -101,6 +101,9 @@ export class Vault {
   state: VaultState;
   private listeners = new Set<() => void>();
   private flushJob: Promise<void> | null = null;
+  private writeInFlight: Op | null = null;
+  private pullJob: Promise<boolean> | null = null;
+  private removedDuringPull: Set<string> | null = null;
 
   constructor(
     public scope: string,
@@ -145,7 +148,13 @@ export class Vault {
 
   private push(op: Op) {
     if (!this.backend) return;
-    this.set({ queue: enqueue(this.state.queue, op), status: this.state.conflicts.length ? "conflict" : "pending" });
+    const { queue } = this.state;
+    const active = this.writeInFlight;
+    // The request already sent must stay queued until its version is confirmed.
+    const updated = active && queue.includes(active)
+      ? [active, ...enqueue(queue.filter(item => item !== active), op)]
+      : enqueue(queue, op);
+    this.set({ queue: updated, status: this.state.conflicts.length ? "conflict" : "pending" });
     // Sync is scheduled by the application; the persistent queue keeps every edit.
   }
 
@@ -191,6 +200,7 @@ export class Vault {
     if (!n) return;
     const notes = { ...this.state.notes };
     delete notes[id];
+    this.removedDuringPull?.add(id);
     this.set({ notes });
     this.push({ kind: "remove", id, base: n.version });
   }
@@ -235,6 +245,7 @@ export class Vault {
       notes[copy.id] = copy;
       queue = [{ kind: "create", note: copy }, ...queue];
     }
+    if (!notes[id]) this.removedDuringPull?.add(id);
     this.set({ notes, conflicts, queue, status: conflicts.length ? "conflict" : queue.length ? "pending" : "saved" });
     // Sync is scheduled by the application; the persistent queue keeps every edit.
   }
@@ -242,7 +253,10 @@ export class Vault {
   // ---------- sync ----------
   flush(): Promise<void> {
     if (this.flushJob) return this.flushJob;
-    this.flushJob = this.runFlush().finally(() => { this.flushJob = null; });
+    this.flushJob = this.runFlush().finally(() => {
+      this.writeInFlight = null;
+      this.flushJob = null;
+    });
     return this.flushJob;
   }
 
@@ -252,6 +266,7 @@ export class Vault {
       const blocked = new Set(this.state.conflicts.map(c => c.id));
       const op = this.state.queue.find(o => !blocked.has(opNoteId(o) ?? ""));
       if (!op) break;
+      this.writeInFlight = op;
       this.set({ status: "saving" });
       let res: WriteResult;
       try {
@@ -293,21 +308,39 @@ export class Vault {
     this.set({status:this.state.conflicts.length ? "conflict" : this.state.queue.length ? "pending" : "saved",lastError:undefined,lastSynced:new Date().toISOString()});
   }
 
-  async pull(): Promise<boolean> {
+  pull(): Promise<boolean> {
+    if (this.pullJob) return this.pullJob;
+    this.pullJob = this.runPull().finally(() => {
+      this.removedDuringPull = null;
+      this.pullJob = null;
+    });
+    return this.pullJob;
+  }
+
+  private async runPull(): Promise<boolean> {
     if (!this.backend) return true;
     const before = this.state.notes;
+    const removed = new Set<string>();
+    for (const op of this.state.queue) {
+      if (op.kind === "remove") removed.add(op.id);
+    }
+    this.removedDuringPull = removed;
     let data: { notes: Note[]; folders: string[] };
     try {
       data = await this.backend.list();
     } catch (e) {
-      this.set({ status: this.state.queue.length ? "offline" : "offline", lastError: String(e), hydrated: true });
+      this.set({ status: "offline", lastError: String(e), hydrated: true });
       return false;
     }
     const pendingIds = new Set(this.state.queue.map(opNoteId).filter(Boolean) as string[]);
     for (const c of this.state.conflicts) pendingIds.add(c.id);
     for (const [id,n] of Object.entries(this.state.notes)) if(n !== before[id]) pendingIds.add(id);
     const notes: Record<string, Note> = {};
-    for (const n of data.notes) notes[n.id] = (pendingIds.has(n.id) || (this.state.notes[n.id]?.version ?? 0) > n.version) && this.state.notes[n.id] ? this.state.notes[n.id] : n;
+    for (const remote of data.notes) {
+      const local = this.state.notes[remote.id];
+      if (!local && removed.has(remote.id)) continue;
+      notes[remote.id] = local && (pendingIds.has(remote.id) || local.version > remote.version) ? local : remote;
+    }
     for (const id of pendingIds) if (!notes[id] && this.state.notes[id]) notes[id] = this.state.notes[id];
     const folders = new Set(data.folders);
     for (const o of this.state.queue) {

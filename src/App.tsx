@@ -119,7 +119,7 @@ function IconButton({
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(supabase));
   const [demo, setDemo] = useState(false);
   const [recovery, setRecovery] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem('nexo:theme') === 'dark');
@@ -130,6 +130,7 @@ export default function App() {
   }, [dark]);
 
   useEffect(() => {
+    if (!supabase) return;
     supabase.auth
       .getSession()
       .then(({ data }) => {
@@ -159,10 +160,10 @@ export default function App() {
           <Brand size="lg" />
           <p className="muted">Abrindo seu espaço…</p>
         </div>
-      ) : recovery && session ? (
-        <PasswordReset done={() => setRecovery(false)} />
-      ) : !session && !demo ? (
-        <Auth dark={dark} onToggleTheme={() => setDark(d => !d)} onDemo={() => setDemo(true)} />
+      ) : recovery && session && supabase ? (
+        <PasswordReset auth={supabase.auth} done={() => setRecovery(false)} />
+      ) : supabase && !session && !demo ? (
+        <Auth auth={supabase.auth} dark={dark} onToggleTheme={() => setDark(d => !d)} onDemo={() => setDemo(true)} />
       ) : (
         <Workspace
           key={session?.user.id ?? 'demo'}
@@ -170,17 +171,19 @@ export default function App() {
           email={session?.user.email}
           dark={dark}
           onToggleTheme={() => setDark(d => !d)}
-          onExit={async () => {
-            if (session) await supabase.auth.signOut();
+          onExit={supabase ? async () => {
+            if (session) await supabase?.auth.signOut();
             setDemo(false);
-          }}
+          } : undefined}
         />
       )}
     </MotionConfig>
   );
 }
 
-function PasswordReset({ done }: { done: () => void }) {
+type AuthClient = NonNullable<typeof supabase>['auth'];
+
+function PasswordReset({ auth, done }: { auth: AuthClient; done: () => void }) {
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [msg, setMsg] = useState('');
@@ -190,7 +193,7 @@ function PasswordReset({ done }: { done: () => void }) {
         className="auth-card"
         onSubmit={async e => {
           e.preventDefault();
-          const { error } = await supabase.auth.updateUser({ password });
+          const { error } = await auth.updateUser({ password });
           if (error) setMsg(error.message);
           else done();
         }}
@@ -229,10 +232,12 @@ function PasswordReset({ done }: { done: () => void }) {
 }
 
 function Auth({
+  auth,
   dark,
   onToggleTheme,
   onDemo,
 }: {
+  auth: AuthClient;
   dark: boolean;
   onToggleTheme: () => void;
   onDemo: () => void;
@@ -268,11 +273,11 @@ function Auth({
     setMsg('');
     try {
       if (mode === 'reset') {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+        const { error } = await auth.resetPasswordForEmail(email, { redirectTo: location.origin });
         if (error) throw error;
         setMsg('Se existir uma conta, você receberá as instruções por e-mail.');
       } else if (mode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({
+        const { data, error } = await auth.signUp({
           email,
           password,
           options: { emailRedirectTo: location.origin },
@@ -280,7 +285,7 @@ function Auth({
         if (error) throw error;
         if (!data.session) setMsg('Confira seu e-mail para confirmar o cadastro. Depois, entre aqui.');
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await auth.signInWithPassword({ email, password });
         if (error) throw error;
       }
     } catch (err) {
@@ -496,7 +501,7 @@ function Workspace({
   email?: string;
   dark: boolean;
   onToggleTheme: () => void;
-  onExit: () => Promise<void>;
+  onExit?: () => Promise<void>;
 }) {
   const [vault] = useState(() => new Vault(scope, scope === 'demo' ? null : createCloudBackend(scope), localStorage));
   const state = useSyncExternalStore(vault.subscribe, vault.getSnapshot);
@@ -1018,9 +1023,11 @@ function Workspace({
         {scope === 'demo' && !focusMode && (
           <div className="demo-banner">
             Você está explorando uma demonstração.{' '}
-            <button type="button" onClick={() => void onExit()}>
-              Entre para sincronizar entre dispositivos <ArrowUpRight size={12} />
-            </button>
+            {onExit ? (
+              <button type="button" onClick={() => void onExit()}>
+                Entre para sincronizar entre dispositivos <ArrowUpRight size={12} />
+              </button>
+            ) : 'As notas ficam neste navegador.'}
           </div>
         )}
 
@@ -1149,19 +1156,21 @@ function Workspace({
                     ? 'Última sincronização: ' + new Date(state.lastSynced).toLocaleString('pt-BR')
                     : statusText}
                 </p>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={async () => {
-                    if (state.queue.length || state.conflicts.length) {
-                      notify('Sincronize ou resolva os conflitos antes de sair. Seu backup também está disponível.');
-                      return;
-                    }
-                    await onExit();
-                  }}
-                >
-                  <LogOut size={15} /> {scope === 'demo' ? 'Entrar na minha conta' : 'Sair da conta'}
-                </button>
+                {onExit && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={async () => {
+                      if (state.queue.length || state.conflicts.length) {
+                        notify('Sincronize ou resolva os conflitos antes de sair. Seu backup também está disponível.');
+                        return;
+                      }
+                      await onExit();
+                    }}
+                  >
+                    <LogOut size={15} /> {scope === 'demo' ? 'Entrar na minha conta' : 'Sair da conta'}
+                  </button>
+                )}
               </article>
             </div>
             <article className="help-card">

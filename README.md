@@ -8,6 +8,8 @@ Produção: https://nexo-second-brain.vercel.app/
 
 Use Node.js 22 ou superior. Crie um projeto Supabase próprio e aplique `database/schema.sql` no SQL Editor do projeto vazio. Copie `.env.example` para `.env.local` e preencha a URL e a chave publicável do seu projeto. Rode `npm ci` e `npm run dev`. Para validar, use `npm test` e `npm run build`.
 
+O site abre na demonstração local quando o ambiente não tem a URL e a chave publicável do Supabase. As notas da demonstração ficam no navegador.
+
 ## Recursos
 
 - Notas Markdown, pastas, tags, favoritos, busca, nota diária, lixeira com restauração.
