@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Mic, Plus } from 'lucide-react';
 import { createAgendaStore, dateFromKey, dateKey, monthDays, nextMonth, type AgendaEvent } from '../lib/agenda';
 import type { AgendaAudioDraft } from '../lib/agenda-draft';
@@ -24,6 +24,28 @@ export default function Agenda({ scope }: { scope: string }) {
   const [list, setList] = useState({ month: '', events: [] as AgendaEvent[], error: '' });
   const [refresh, setRefresh] = useState(0);
   const [edit, setEdit] = useState<EditState | null>(null);
+  const [mode, setMode] = useState<'month' | 'list'>('month');
+  const panel = useRef<HTMLElement>(null);
+  const calendar = useRef<HTMLElement>(null);
+  const focusDay = (day: string) => {
+    setSelected(day);
+    setListActionError('');
+    requestAnimationFrame(() => {
+      const title = panel.current?.querySelector<HTMLElement>('h2');
+      title?.focus({preventScroll:true});
+      if (matchMedia('(max-width: 870px)').matches) {
+        panel.current?.scrollIntoView({block:'start',behavior:'instant'});
+      }
+    });
+  };
+  const returnToMonth = () => {
+    setMode('month');
+    requestAnimationFrame(() => {
+      const active=calendar.current?.querySelector<HTMLElement>('.agenda-day[aria-pressed=true]');
+      active?.focus({preventScroll:true});
+      active?.scrollIntoView({block:'center',behavior:'instant'});
+    });
+  };
   const [audio, setAudio] = useState(false);
   const [savingId, setSavingId] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -54,10 +76,11 @@ export default function Agenda({ scope }: { scope: string }) {
   const events = byDay.get(selected) ?? [];
 
   function moveMonth(difference: number) {
+    if ((month==='0001-01-01' && difference<0)||(month==='9999-12-01' && difference>0))return;
     setListActionError('');
     const next = nextMonth(month, difference);
-    const last = dateFromKey(nextMonth(next, 1));
-    last.setDate(0);
+    const last = dateFromKey(next);
+    last.setMonth(last.getMonth()+1,0);
     setSelected(next.slice(0, 8) + String(Math.min(Number(selected.slice(-2)), last.getDate())).padStart(2, '0'));
   }
 
@@ -110,15 +133,35 @@ export default function Agenda({ scope }: { scope: string }) {
       </header>
 
       <div className="agenda-layout">
-        <section className="agenda-calendar" aria-labelledby="agenda-month">
+        <section ref={calendar} className="agenda-calendar" aria-labelledby="agenda-month">
           <header className="agenda-month-header">
             <h2 id="agenda-month" aria-live="polite">{monthLabel.format(dateFromKey(month))}</h2>
             <div className="agenda-month-actions">
-              <button className="icon-button" type="button" aria-label="Mês anterior" onClick={() => moveMonth(-1)}><ChevronLeft size={19} /></button>
+              <button className="icon-button" type="button" aria-label="Mês anterior" disabled={month==='0001-01-01'} onClick={() => moveMonth(-1)}><ChevronLeft size={19} /></button>
               <button className="secondary" type="button" onClick={() => { setSelected(today); setListActionError(''); }}>Hoje</button>
-              <button className="icon-button" type="button" aria-label="Próximo mês" onClick={() => moveMonth(1)}><ChevronRight size={19} /></button>
+              <button className="icon-button" type="button" aria-label="Próximo mês" disabled={month==='9999-12-01'} onClick={() => moveMonth(1)}><ChevronRight size={19} /></button>
             </div>
           </header>
+          <div role="group" aria-label="Vista da agenda" className="agenda-switch">
+            <button type="button" aria-pressed={mode==='month'} onClick={()=>setMode('month')}>Calendário</button>
+            <button type="button" aria-pressed={mode==='list'} onClick={()=>setMode('list')}>Lista do mês</button>
+          </div>
+          {mode==='list' ? <div className="agenda-list-mode">
+            {loading ? <p role="status">Carregando…</p> : list.error ? <p>Lista indisponível. Tente novamente abaixo.</p> :
+              <>
+                <p className="agenda-help">Compromissos a partir do dia {Number(selected.slice(-2))}. Toque em uma data para ver os detalhes.</p>
+                {!list.events.some(x=>x.event_date>=selected) && <p>Nenhum compromisso do dia escolhido até o fim do mês.</p>}
+                <ol>{[...byDay.entries()].filter(([day])=>day>=selected).map(([day,items])=>(
+                  <li key={day}>
+                    <button type="button" className="agenda-list-day" aria-pressed={day===selected} onClick={()=>focusDay(day)}>
+                      <strong>{fullDate.format(dateFromKey(day))}</strong>
+                      {items.map(item=><span key={item.id}><time>{item.event_time?.slice(0,5) || 'Dia todo'}</time>{item.completed?'✓ ':''}{item.title}</span>)}
+                    </button>
+                  </li>
+                ))}</ol>
+                {selected!==month&&<button type="button" className="secondary" onClick={()=>setSelected(month)}>Ver desde o começo do mês</button>}
+              </>}
+          </div> : <>
           <div className="agenda-weekdays" aria-hidden="true">{weekdays.map(day => <span key={day}>{day}</span>)}</div>
           <ol className="agenda-grid" aria-label="Dias do mês">
             {days.map((day, index) => {
@@ -132,10 +175,7 @@ export default function Agenda({ scope }: { scope: string }) {
                     aria-current={day === today ? 'date' : undefined}
                     aria-pressed={day === selected}
                     aria-label={`${fullDate.format(dateFromKey(day))}${scheduled.length ? `, ${scheduled.length} ${scheduled.length === 1 ? 'compromisso' : 'compromissos'}` : ''}`}
-                    onClick={() => {
-                      setSelected(day);
-                      setListActionError('');
-                    }}
+                    onClick={() => focusDay(day)}
                   >
                     <span className="agenda-date-number">{Number(day.slice(-2))}</span>
                     {scheduled.length > 0 && <span className="agenda-day-count" aria-hidden="true">{scheduled.length}</span>}
@@ -145,13 +185,13 @@ export default function Agenda({ scope }: { scope: string }) {
               );
             })}
           </ol>
-          <p className="agenda-help agenda-calendar-hint">Selecione um dia para ver os compromissos.</p>
+          <p className="agenda-help agenda-calendar-hint">Selecione um dia para ver os compromissos.</p></>}
         </section>
 
-        <section className="agenda-events" aria-labelledby="agenda-day-title">
+        <section ref={panel} className="agenda-events" aria-labelledby="agenda-day-title">
           <header>
             <CalendarDays size={20} aria-hidden="true" />
-            <h2 id="agenda-day-title">{fullDate.format(dateFromKey(selected))}</h2>
+            <h2 id="agenda-day-title" tabIndex={-1}>{fullDate.format(dateFromKey(selected))}</h2>
           </header>
           {loading ? <p className="agenda-help" role="status">Carregando compromissos…</p>
             : list.error ? <div className="agenda-message">
@@ -183,19 +223,20 @@ export default function Agenda({ scope }: { scope: string }) {
                     </li>
                   ))}
                 </ul>}
+          <button type="button" className="secondary agenda-back" onClick={returnToMonth}>Voltar ao calendário</button>
           {listActionError && <p className="agenda-error" role="alert">{listActionError}</p>}
           <p className="visually-hidden" role="status">{announcement}</p>
         </section>
       </div>
 
-      {audio && <AgendaAudio onDraft={prepareAudio} onClose={() => setAudio(false)} />}
+      {audio && <AgendaAudio onManual={()=>{setAudio(false);setEdit({ event: newEvent(selected), existing:false })}} onDraft={prepareAudio} onClose={() => setAudio(false)} />}
       {edit && <AgendaEventEditor
         key={edit.event.id}
         draft={edit}
         onClose={() => setEdit(null)}
         onSave={async event => {
           await store.save(event);
-          setSelected(event.event_date);
+          focusDay(event.event_date);
           setRefresh(value => value + 1);
           setAnnouncement(edit.existing ? 'Compromisso atualizado.' : 'Compromisso adicionado.');
           setEdit(null);
@@ -238,7 +279,7 @@ function AgendaEventEditor({ draft, onClose, onSave, onDelete }: {
       if (deleting) await onDelete();
       else await onSave({ ...event, title: event.title.trim() });
     } catch {
-      setError(deleting ? 'Não foi possível excluir. Tente novamente.' : 'Não foi possível salvar. Seus dados foram mantidos neste formulário.');
+      setError(deleting ? 'Não foi possível excluir. Tente novamente.' : 'Sem confirmação. Mantenha este formulário aberto e tente salvar novamente. O mesmo compromisso será usado.');
     } finally {
       setBusy(false);
     }

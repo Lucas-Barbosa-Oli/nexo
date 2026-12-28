@@ -63,7 +63,7 @@ import { supabase } from './integrations/supabase/client';
 import { Vault, type Note } from './lib/vault';
 import { createCloudBackend } from './lib/cloud-backend';
 import { buildLinkIndex, normTitle } from './lib/links';
-import { attachmentInsertion, createAttachmentStore } from './lib/note-attachments';
+import { createAttachmentStore } from './lib/note-attachments';
 import Modal from './components/WorkspaceDialog';
 import {
   colName,
@@ -94,12 +94,14 @@ function IconButton({
   label,
   onClick,
   children,
+  expanded,
   active = false,
 }: {
   label: string;
   onClick: () => void;
   children: ReactNode;
   active?: boolean;
+  expanded?: boolean;
 }) {
   return (
     <button
@@ -108,6 +110,8 @@ function IconButton({
       title={label}
       aria-label={label}
       aria-pressed={active || undefined}
+      aria-expanded={expanded}
+      aria-controls={expanded !== undefined ? "nexo-lateral" : undefined}
       onClick={onClick}
     >
       {children}
@@ -500,7 +504,7 @@ function Workspace({
   onExit?: () => Promise<void>;
 }) {
   const [vault] = useState(() => new Vault(scope, scope === 'demo' ? null : createCloudBackend(scope), localStorage));
-  const [attachments] = useState(() => createAttachmentStore(scope));
+  const [attachments] = useState(() => createAttachmentStore(scope, vault));
   const state = useSyncExternalStore(vault.subscribe, vault.getSnapshot);
   const [selected, setSelected] = useState<string | null>(localStorage.getItem('nexo:selected:' + scope));
   const [view, setView] = useState('home');
@@ -508,6 +512,73 @@ function Workspace({
   const [sortBy, setSortBy] = useState<'recent' | 'alpha'>('recent');
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
+  const restoreMenuFocus = useRef(false);
+  const restoreCard = useRef(false);
+  const noteList = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!restoreCard.current || (view !== 'library' && view !== 'trash')) return;
+    restoreCard.current = false;
+    const target = noteList.current?.querySelector<HTMLElement>('.note-item.selected')
+      ?? noteList.current?.querySelector<HTMLElement>('button:not(:disabled)');
+    if (target && target.getClientRects().length) {
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+    }
+  }, [view]);
+  const revealInMenu = (item: EventTarget, pane: HTMLElement) => {
+    if (!(item instanceof HTMLElement) || item === pane) return;
+    requestAnimationFrame(() => {
+      if (!pane.isConnected || item !== document.activeElement) return;
+      const outer = pane.getBoundingClientRect();
+      const el = item.getBoundingClientRect();
+      if (el.y < outer.top+5) pane.scrollTop -= Math.ceil(outer.top+5-el.y);
+      else if (el.bottom > outer.bottom-5) pane.scrollTop += Math.ceil(el.bottom-outer.bottom+5);
+    });
+  };
+  const closeDrawer = () => {
+    restoreMenuFocus.current = true;
+    setMenu(false);
+  };
+  useEffect(() => {
+    if (!menu) {
+      if (restoreMenuFocus.current) {
+        restoreMenuFocus.current = false;
+        document.querySelector<HTMLElement>('.breadcrumb [aria-controls="nexo-lateral"]')?.focus();
+      }
+      return;
+    }
+    const small = window.matchMedia('(max-width: 760px)');
+    if (!small.matches) { setMenu(false); return; }
+    const row = drawer.current;
+    if (!row) return;
+    const choices = () => [...row.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), [tabindex="0"]')]
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length && !el.closest('[inert]'));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDrawer();
+      }
+      if (e.key !== 'Tab') return;
+      const list = choices();
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      // Firefox can focus a scrollable region. Keep native Tab inside the panel.
+      if (i < 0 && row.contains(document.activeElement) && row !== document.activeElement) return;
+      if (i < 0 || (e.shiftKey ? i === 0 : i === list.length - 1)) {
+        e.preventDefault();
+        (e.shiftKey ? list.at(-1) : list[0])?.focus();
+      }
+    };
+    const resize = () => { if (!small.matches) setMenu(false); };
+    (choices()[0] ?? row).focus({ preventScroll: true });
+    document.addEventListener('keydown', onKey, true);
+    small.addEventListener('change', resize);
+    return () => {
+      small.removeEventListener('change', resize);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [menu]);
   const [collapsed, setCollapsed] = useState(false);
   const [right, setRight] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
@@ -559,6 +630,33 @@ function Workspace({
   }, [live, links, state.notes]);
 
   const notify = (s: string) => sonnerToast(s);
+
+  useEffect(() => {
+    let active = true;
+    let offer: string | number | undefined;
+    const stop = attachments.onRecovery(visible => {
+      if (!visible) {
+        if (offer !== undefined) sonnerToast.dismiss(offer);
+        return;
+      }
+      offer = sonnerToast('Há anexos sem nota. Recuperar em uma nova nota?', {
+        duration: Infinity,
+        action: {
+          label: 'Recuperar',
+          onClick: () => {
+            if (!active) return;
+            const recovered = attachments.recover();
+            if (recovered) open(recovered.id);
+          },
+        },
+      });
+    });
+    return () => {
+      active = false;
+      stop();
+      if (offer !== undefined) sonnerToast.dismiss(offer);
+    };
+  }, [attachments]);
 
   useEffect(() => {
     if (selected) localStorage.setItem('nexo:selected:' + scope, selected);
@@ -838,14 +936,20 @@ function Workspace({
         (menu ? 'menu-open' : '')
       }
     >
-      <aside className="sidebar">
+      <aside id="nexo-lateral" ref={drawer} className="sidebar" aria-label="Navegação do Nexo"
+        role={menu ? 'dialog' : undefined} aria-modal={menu || undefined} tabIndex={-1}>
         <div className="sidebar-brand">
           <Brand size="sm" />
           <IconButton
             label="Recolher navegação"
             onClick={() => {
-              setCollapsed(!collapsed);
-              setMenu(false);
+              if (menu) closeDrawer();
+              else {
+                setCollapsed(true);
+                requestAnimationFrame(() => {
+                  document.querySelector<HTMLElement>('.breadcrumb [aria-controls="nexo-lateral"]')?.focus();
+                });
+              }
             }}
           >
             <PanelLeftClose size={17} />
@@ -873,7 +977,8 @@ function Workspace({
           <Plus size={17} /> Nova nota
         </button>
 
-        <div className="sidebar-scroll">
+        <div className="sidebar-scroll" tabIndex={-1}
+          onFocusCapture={e => revealInMenu(e.target, e.currentTarget)}>
           <div className="nav-group">
             {nav('home', 'Início', <House size={17} />, goHome)}
             {nav('all', 'Biblioteca', <FileText size={17} />, () => browseDocuments(), live.length)}
@@ -951,17 +1056,22 @@ function Workspace({
         </div>
       </aside>
 
-      {menu && <button type="button" className="menu-overlay" aria-label="Fechar menu" onClick={() => setMenu(false)} />}
+      {menu && <button type="button" className="menu-overlay" aria-label="Fechar menu" tabIndex={-1} onClick={closeDrawer} />}
 
-      <main className="main" data-view={view}>
+      <main className="main" data-view={view} inert={menu || undefined}>
         {!focusMode && (
           <header className="topbar">
             <div className="breadcrumb">
               <IconButton
                 label="Abrir navegação"
+                expanded={menu}
                 onClick={() => {
-                  setMenu(!menu);
+                  const narrow = window.matchMedia("(max-width: 760px)").matches;
+                  setMenu(narrow);
                   setCollapsed(false);
+                  if (!narrow) requestAnimationFrame(() => {
+                    drawer.current?.querySelector<HTMLElement>('.sidebar-brand button')?.focus();
+                  });
                 }}
               >
                 <Menu size={19} />
@@ -1274,7 +1384,7 @@ function Workspace({
                 </button>
               </div>
 
-              <div className="note-items">
+              <div className="note-items" ref={noteList}>
                 {filtered.map(n => (
                   <button
                     type="button"
@@ -1326,8 +1436,10 @@ function Workspace({
                       <button
                         type="button"
                         className="editor-back"
+                        aria-label={view === 'trash-detail' ? 'Voltar à Lixeira' : 'Voltar à Biblioteca'}
                         onClick={() => {
                           setFocusMode(false);
+                          restoreCard.current = true;
                           setView(view === 'trash-detail' ? 'trash' : 'library');
                         }}
                       >
@@ -1460,13 +1572,7 @@ function Workspace({
                             onFocusedBody={() => setPendingFocus(null)}
                             onChange={content => vault.updateNote(note.id, { content })}
                             onWiki={openWiki}
-                            onAppendAttachments={references => {
-                              const target = vault.getSnapshot().notes[note.id];
-                              if (!target) return false;
-                              const { content } = target;
-                              vault.updateNote(note.id, { content: content + attachmentInsertion(content, content.length, references) });
-                              return true;
-                            }}
+                            onAppendAttachments={references => attachments.append(note.id, references)}
                           />
                         </Suspense>
                       )}
@@ -1559,7 +1665,7 @@ function Workspace({
         )}
       </main>
 
-      <nav className="mobile-nav" aria-label="Navegação principal">
+      <nav className="mobile-nav" aria-label="Navegação principal" inert={menu || undefined}>
         <button type="button" className={view === 'home' ? 'selected' : ''} onClick={goHome}>
           <House size={20} />
           Início

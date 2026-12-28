@@ -7,10 +7,11 @@ const SAMPLE_RATE = 16_000;
 type AudioOptions = {
   referenceDate?: Date;
   signal?: AbortSignal;
+  onProgress?: (bytes: number) => void;
   onStatus?: (stage: 'loading' | 'transcribing') => void;
 };
 
-type WorkerReply = { type: 'transcribing' | 'error' } | { type: 'complete'; text: string };
+type WorkerReply = { type:'progress'; bytes:number } | { type: 'transcribing' | 'error' } | { type: 'complete'; text: string };
 
 async function decodeAudio(file: Blob): Promise<Float32Array<ArrayBuffer>> {
   let audio: AudioBuffer;
@@ -55,6 +56,7 @@ function transcribe(samples: Float32Array<ArrayBuffer>, options: AudioOptions): 
     worker.onerror = unavailable;
     worker.onmessageerror = unavailable;
     worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+      if (data.type==='progress') options.onProgress?.(data.bytes);
       if (data.type === 'transcribing') onStatus?.('transcribing');
       if (data.type === 'error') unavailable();
       if (data.type === 'complete') {

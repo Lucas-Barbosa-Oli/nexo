@@ -354,3 +354,27 @@
   color: var(--accent);
   font-size: .85rem;
 }
+
+/* Contraste do acesso e navegação da agenda */
+.auth-page { --edge:#7e6b60; --hint:#675346; --ring:#89361f }
+[data-theme='dark'] .auth-page { --edge:#bda99c; --hint:#dfcec4; --ring:#ffbb98 }
+.auth-page .nexo-auth-index strong {color:var(--strong)}
+.auth-page .nexo-auth-index small,.auth-page .auth-card .fine {color:var(--hint)}
+.auth-page .auth-card input {border:1px solid var(--edge)}
+.auth-page .auth-card input::placeholder {color:var(--hint);opacity:1}
+.auth-page :is(input,a,button):focus-visible,.agenda-page :is(input,a,button):focus-visible,.agenda-events h2:focus-visible{outline:3px solid var(--ring,var(--action));outline-offset:3px}
+.auth-page .auth-card input:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
+.agenda-page {scroll-padding:16px 0 80px}
+.agenda-events {align-self:start;scroll-margin-top:12px;min-width:0}
+.agenda-events h2{overflow-wrap:anywhere}
+.agenda-switch {display:flex;align-items:center;gap:6px;padding:0 14px 12px;flex-wrap:wrap}
+.agenda-switch button {min-height:42px;padding:.6em .95em;background:var(--paper);color:var(--strong);border:1px solid var(--line);border-radius:8px;font-weight:650}
+.agenda-switch button[aria-pressed=true]{background:var(--action);color:white}
+.agenda-list-mode {padding:0 14px 14px}
+.agenda-list-mode ol{padding:0;margin:12px 0;list-style:none}
+.agenda-list-day {padding:14px;border-radius:9px;background:var(--paper);width:100%;border:1px solid var(--line);display:grid;gap:8px;text-align:left;color:var(--strong);margin-bottom:6px;overflow-wrap:anywhere}
+.agenda-list-day[aria-pressed=true]{background:var(--soft);box-shadow:inset 0 0 0 2px var(--action)}
+.agenda-list-day time {display:inline-block;font-variant-numeric:tabular-nums;min-width:4.5rem;color:var(--muted)}
+.agenda-events .agenda-back{margin:14px;min-height:44px}
+@media(max-width:870px){.agenda-page {padding-bottom:calc(95px + env(safe-area-inset-bottom))}.agenda-events{min-height:min(380px,52dvh)}}
+@media(max-width:380px){.agenda-switch{padding:0 8px 10px}.agenda-switch button{font-size:14px;padding:.6em .65em}}

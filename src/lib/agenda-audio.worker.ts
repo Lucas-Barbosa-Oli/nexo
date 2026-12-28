@@ -10,10 +10,18 @@ if (env.backends.onnx.wasm) {
 
 self.onmessage = async (message: MessageEvent<Float32Array>) => {
   try {
+    const parts=new Map<string,number>();
+    let lastUpdate=0;
     const transcribe = await pipeline('automatic-speech-recognition', MODEL, {
       revision: REVISION,
       device: 'wasm',
       dtype: 'q8',
+      progress_callback: info => {
+        if(info.status!=='progress'||!Number.isFinite(info.loaded))return;
+        parts.set(info.file,info.loaded);
+        const amount=Array.from(parts.values()).reduce((a,b)=>a+b,0);
+        if(amount-lastUpdate>=2_000_000){lastUpdate=amount; self.postMessage({type:'progress',bytes:amount})}
+      },
     });
     self.postMessage({ type: 'transcribing' });
     const output = await transcribe(message.data, {

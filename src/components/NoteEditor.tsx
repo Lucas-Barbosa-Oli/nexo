@@ -7,7 +7,7 @@ import { GFM } from '@lezer/markdown';
 import { Bold, Calculator, CheckSquare, Code2, Heading2, Italic, Link2, List, ListOrdered, Minus, Paperclip, Quote } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { calculate, formatNumber } from '../lib/formula';
-import { attachmentInsertion, makeAttachmentReference, MAX_ATTACHMENT_BYTES, type AttachmentStore } from '../lib/note-attachments';
+import { attachmentInsertion, missingReferences, MAX_ATTACHMENT_BYTES, type AttachmentStore } from '../lib/note-attachments';
 import { noteFormatting } from './note-formatting';
 
 const external = Annotation.define<boolean>();
@@ -94,17 +94,14 @@ export default function NoteEditor(props: EditorProps) {
         failures.push(`${name} ultrapassa o limite de 20 MB.`);
         continue;
       }
-      const uuid = crypto.randomUUID();
-      const path = noteId + '/' + uuid;
       try {
-        await attachments.upload(path, file);
-        successes.push({ path, reference: makeAttachmentReference(noteId, uuid, file) });
+        successes.push(await attachments.transfer(noteId,file));
       } catch {
         failures.push(`Não foi possível anexar ${name}. Selecione o arquivo para tentar novamente.`);
       }
     }
 
-    const refs = successes.map(item => item.reference);
+    const refs = missingReferences(viewRef.current===view?view.state.doc.toString():'',successes.map(item=>item.reference));
     if (viewRef.current === view) {
       const at = view.state.field(pendingPositions).get(id);
       if (refs.length && at !== undefined) {
@@ -122,9 +119,11 @@ export default function NoteEditor(props: EditorProps) {
         view.dispatch({ effects: setAnchor.of({ id, position: null }) });
       }
       setPending(count => count - files.length);
-      setMessage(failures.join(' ') || (refs.length === 1 ? 'Arquivo anexado.' : `${refs.length} arquivos anexados.`));
-    } else if (refs.length && !onAppendAttachments(refs)) {
-      void attachments.discard(successes.map(item => item.path)).catch(() => {});
+      setMessage(failures.join(' ') || (!refs.length?'Este anexo já está na nota.':refs.length === 1 ? 'Arquivo anexado.' : `${refs.length} arquivos anexados.`));
+    } else if (refs.length) {
+      // A nota pode já estar na lixeira ou em sincronização. Uma confirmação perdida
+      // não comprova que o arquivo está livre para ser apagado.
+      onAppendAttachments(refs);
     }
   }
 
